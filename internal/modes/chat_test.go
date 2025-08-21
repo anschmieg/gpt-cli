@@ -40,7 +40,7 @@ func TestNewChatModel(t *testing.T) {
 	ui := ui.New()
 
 	chatMode := NewChatMode(cfg, provider, ui)
-	model := NewChatModel(chatMode, "")
+	model := NewChatModel(chatMode)
 
 	assert.NotNil(t, model)
 	assert.Equal(t, chatMode, model.chatMode)
@@ -56,28 +56,10 @@ func TestChatModelInit(t *testing.T) {
 	ui := ui.New()
 
 	chatMode := NewChatMode(cfg, provider, ui)
-	model := NewChatModel(chatMode, "")
+	model := NewChatModel(chatMode)
 
 	cmd := model.Init()
 	assert.NotNil(t, cmd) // Just check that a command is returned
-}
-
-func TestChatModelInitWithInitialPrompt(t *testing.T) {
-	cfg := &config.Config{Provider: "mock", Model: "test-model"}
-	provider := &MockProvider{response: "Hello!"}
-	ui := ui.New()
-
-	chatMode := NewChatMode(cfg, provider, ui)
-	model := NewChatModel(chatMode, "Hi")
-
-	cmd := model.Init()
-	require.NotNil(t, cmd)
-
-	// Should have user message added
-	require.Len(t, chatMode.conversation.Messages, 1)
-	assert.Equal(t, "user", chatMode.conversation.Messages[0].Role)
-	assert.Equal(t, ChatStateLoading, model.state)
-	assert.True(t, model.loading)
 }
 
 func TestChatModelUpdate(t *testing.T) {
@@ -86,7 +68,7 @@ func TestChatModelUpdate(t *testing.T) {
 	ui := ui.New()
 
 	chatMode := NewChatMode(cfg, provider, ui)
-	model := NewChatModel(chatMode, "")
+	model := NewChatModel(chatMode)
 
 	t.Run("window size message", func(t *testing.T) {
 		msg := tea.WindowSizeMsg{Width: 80, Height: 24}
@@ -160,7 +142,7 @@ func TestChatModelKeyHandling(t *testing.T) {
 	ui := ui.New()
 
 	chatMode := NewChatMode(cfg, provider, ui)
-	model := NewChatModel(chatMode, "")
+	model := NewChatModel(chatMode)
 
 	t.Run("typing input", func(t *testing.T) {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("h")}
@@ -171,7 +153,7 @@ func TestChatModelKeyHandling(t *testing.T) {
 		assert.Equal(t, "h", chatModel.input)
 	})
 
-		t.Run("backspace", func(t *testing.T) {
+	t.Run("backspace", func(t *testing.T) {
 		model.input = "hello"
 		msg := tea.KeyMsg{Type: tea.KeyBackspace}
 		updatedModel, cmd := model.Update(msg)
@@ -180,26 +162,6 @@ func TestChatModelKeyHandling(t *testing.T) {
 		chatModel := updatedModel.(*ChatModel)
 		assert.Equal(t, "hell", chatModel.input)
 	})
-
-		t.Run("scroll up/down in response or error state", func(t *testing.T) {
-			cfg2 := &config.Config{Provider: "mock", Model: "test-model"}
-			provider2 := &MockProvider{}
-			chatMode2 := NewChatMode(cfg2, provider2, ui)
-			model2 := NewChatModel(chatMode2, "")
-			model2.state = ChatStateResponse
-			model2.scrollOffset = 0
-			// Add multiple messages so scrolling is meaningful
-			model2.chatMode.conversation.Messages = append(model2.chatMode.conversation.Messages,
-				Message{Role: "assistant", Content: "A", Timestamp: time.Now()},
-				Message{Role: "assistant", Content: "B", Timestamp: time.Now()},
-			)
-			up := tea.KeyMsg{Type: tea.KeyUp}
-			_, _ = model2.Update(up)
-			assert.Equal(t, 0, model2.scrollOffset) // cannot go negative
-			down := tea.KeyMsg{Type: tea.KeyDown}
-			_, _ = model2.Update(down)
-			assert.Equal(t, 1, model2.scrollOffset)
-		})
 
 	t.Run("enter with input", func(t *testing.T) {
 		model.input = "test message"
@@ -266,7 +228,7 @@ func TestFormatConversationForProvider(t *testing.T) {
 	ui := ui.New()
 
 	chatMode := NewChatMode(cfg, provider, ui)
-	model := NewChatModel(chatMode, "")
+	model := NewChatModel(chatMode)
 
 	// Add some messages
 	model.chatMode.conversation.Messages = append(model.chatMode.conversation.Messages,
@@ -282,12 +244,13 @@ func TestFormatConversationForProvider(t *testing.T) {
 }
 
 func TestGenerateConversationID(t *testing.T) {
-    id1 := generateConversationID()
-    id2 := generateConversationID()
+	id1 := generateConversationID()
+	time.Sleep(1 * time.Second) // Ensure different timestamp
+	id2 := generateConversationID()
 
-    assert.NotEqual(t, id1, id2)
-    assert.Contains(t, id1, "chat_")
-    assert.Contains(t, id2, "chat_")
+	assert.NotEqual(t, id1, id2)
+	assert.Contains(t, id1, "chat_")
+	assert.Contains(t, id2, "chat_")
 
 	// Test that they both follow expected format
 	assert.Regexp(t, `^chat_\d+$`, id1)
@@ -344,7 +307,7 @@ func TestChatModelView(t *testing.T) {
 	ui := ui.New()
 
 	chatMode := NewChatMode(cfg, provider, ui)
-	model := NewChatModel(chatMode, "")
+	model := NewChatModel(chatMode)
 
 	// Set some dimensions
 	model.width = 80
@@ -356,7 +319,7 @@ func TestChatModelView(t *testing.T) {
 
 		assert.Contains(t, view, "💬 Chat Mode")
 		assert.Contains(t, view, "Enter: Send")
-		assert.Contains(t, view, "Ctrl+C/q: Quit")
+		assert.Contains(t, view, "Ctrl+C: Quit")
 	})
 
 	t.Run("loading state", func(t *testing.T) {
@@ -403,7 +366,7 @@ func TestRenderChatHistory(t *testing.T) {
 	ui := ui.New()
 
 	chatMode := NewChatMode(cfg, provider, ui)
-	model := NewChatModel(chatMode, "")
+	model := NewChatModel(chatMode)
 
 	t.Run("empty conversation", func(t *testing.T) {
 		model.chatMode.conversation.Messages = []Message{}

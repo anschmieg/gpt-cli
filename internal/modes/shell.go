@@ -1,18 +1,18 @@
 package modes
 
 import (
-    "encoding/json"
-    "fmt"
-    "os"
-    "os/exec"
-    "regexp"
-    "strings"
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
 
-    "github.com/anschmieg/gpt-cli/internal/config"
-    "github.com/anschmieg/gpt-cli/internal/providers"
-    "github.com/anschmieg/gpt-cli/internal/ui"
-    "github.com/charmbracelet/lipgloss"
-    "bufio"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/anschmieg/gpt-cli/internal/config"
+	"github.com/anschmieg/gpt-cli/internal/providers"
+	"github.com/anschmieg/gpt-cli/internal/ui"
 )
 
 // ShellSuggestion represents a shell command suggestion with safety information
@@ -25,11 +25,9 @@ type ShellSuggestion struct {
 
 // ShellMode handles shell command suggestion functionality
 type ShellMode struct {
-    config   *config.Config
-    provider providers.Provider
-    ui       *ui.UI
-    // lastPrompt holds the original user prompt for refinement context
-    lastPrompt string
+	config   *config.Config
+	provider providers.Provider
+	ui       *ui.UI
 }
 
 // NewShellMode creates a new shell mode instance
@@ -69,7 +67,7 @@ User request: ` + prompt
 	originalSystem := s.config.System
 	s.config.System = systemPrompt
 	s.config.Temperature = 0.1 // Lower temperature for more consistent output
-
+	
 	// Restore original config after call
 	defer func() {
 		s.config.System = originalSystem
@@ -92,7 +90,7 @@ User request: ` + prompt
 func (s *ShellMode) parseShellSuggestion(response string) (*ShellSuggestion, error) {
 	// Clean the response - remove markdown code blocks if present
 	cleaned := strings.TrimSpace(response)
-
+	
 	// Remove markdown code blocks
 	if strings.HasPrefix(cleaned, "```json") {
 		cleaned = strings.TrimPrefix(cleaned, "```json")
@@ -103,7 +101,7 @@ func (s *ShellMode) parseShellSuggestion(response string) (*ShellSuggestion, err
 	if strings.HasSuffix(cleaned, "```") {
 		cleaned = strings.TrimSuffix(cleaned, "```")
 	}
-
+	
 	// Extract JSON from the response if it's embedded in other text
 	jsonRegex := regexp.MustCompile(`\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}`)
 	jsonMatch := jsonRegex.Find([]byte(cleaned))
@@ -111,11 +109,29 @@ func (s *ShellMode) parseShellSuggestion(response string) (*ShellSuggestion, err
 		cleaned = string(jsonMatch)
 	}
 
+	// Try direct unmarshal first
 	var suggestion ShellSuggestion
 	err := json.Unmarshal([]byte(cleaned), &suggestion)
-	if err != nil {
-		return nil, fmt.Errorf("invalid JSON response: %w\nResponse: %s", err, cleaned)
+	if err == nil {
+		// success
+	} else {
+		// Attempt basic repairs: convert single quotes to double quotes where safe
+		repaired := cleaned
+		// Replace single-quoted JSON keys/values with double quotes if pattern matches
+		singleQuoteRegex := regexp.MustCompile(`'([^']*)'`)
+		repaired = singleQuoteRegex.ReplaceAllString(repaired, `"$1"`)
+		// Remove common ANSI escape sequences
+		ansiRegex := regexp.MustCompile(`\x1b\[[0-9;]*m`)
+		repaired = ansiRegex.ReplaceAllString(repaired, "")
+		// Escape backslashes
+		repaired = strings.ReplaceAll(repaired, `\\`, `\\\\`)
+
+		err2 := json.Unmarshal([]byte(repaired), &suggestion)
+		if err2 != nil {
+			return nil, fmt.Errorf("invalid JSON response after repair: %v (original error: %v)\nResponse: %s\nRepaired: %s", err2, err, cleaned, repaired)
+		}
 	}
+
 
 	// Validate required fields
 	if suggestion.Command == "" {
@@ -143,10 +159,9 @@ func (s *ShellMode) parseShellSuggestion(response string) (*ShellSuggestion, err
 
 // InteractiveMode runs the shell suggestion mode interactively
 func (s *ShellMode) InteractiveMode(prompt string) error {
-    // Get command suggestion
-    fmt.Println("🤖 Generating shell command suggestion...")
-    s.lastPrompt = prompt
-    suggestion, err := s.SuggestCommand(prompt)
+	// Get command suggestion
+	fmt.Println("🤖 Generating shell command suggestion...")
+	suggestion, err := s.SuggestCommand(prompt)
 	if err != nil {
 		return err
 	}
@@ -161,20 +176,20 @@ func (s *ShellMode) InteractiveMode(prompt string) error {
 // displaySuggestion displays the command suggestion in a formatted way
 func (s *ShellMode) displaySuggestion(suggestion *ShellSuggestion) {
 	fmt.Println("\n" + s.ui.TitleStyle.Render("💡 Command Suggestion"))
-
+	
 	// Command
 	fmt.Printf("\n%s\n", s.ui.PromptStyle.Render("Command:"))
 	fmt.Printf("  %s\n", s.ui.InputStyle.Render(suggestion.Command))
-
+	
 	// Safety level with color coding
 	fmt.Printf("\n%s\n", s.ui.PromptStyle.Render("Safety Level:"))
 	safetyColor := s.getSafetyColor(suggestion.SafetyLevel)
 	fmt.Printf("  %s\n", safetyColor.Render(strings.ToUpper(suggestion.SafetyLevel)))
-
+	
 	// Explanation
 	fmt.Printf("\n%s\n", s.ui.PromptStyle.Render("What it does:"))
 	fmt.Printf("  %s\n", suggestion.Explanation)
-
+	
 	// Reasoning if provided
 	if suggestion.Reasoning != "" {
 		fmt.Printf("\n%s\n", s.ui.PromptStyle.Render("Safety reasoning:"))
@@ -200,23 +215,25 @@ func (s *ShellMode) getSafetyColor(level string) lipgloss.Style {
 func (s *ShellMode) promptUserAction(suggestion *ShellSuggestion) error {
 	fmt.Printf("\n%s\n", s.ui.PromptStyle.Render("What would you like to do?"))
 	fmt.Println("  [e] Execute immediately")
-	fmt.Println("  [m] Manually edit then execute")
+	fmt.Println("  [m] Manually edit then execute") 
 	fmt.Println("  [r] Refine the suggestion")
 	fmt.Println("  [a] Abort")
 	fmt.Print("\nChoice [e/m/r/a]: ")
 
-    // Read a full line and take the first non-space rune as the choice.
-    reader := bufio.NewReader(os.Stdin)
-    line, _ := reader.ReadString('\n')
-    choice := strings.ToLower(strings.TrimSpace(line))
-    if len(choice) > 0 {
-        choice = string([]rune(choice)[0])
-    }
+	// Read full line input (handles pasted/multi-word input)
+	var choice string
+	reader := bufio.NewReader(os.Stdin)
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		return fmt.Errorf("failed to read user input: %w", err)
+	}
+	choice = strings.ToLower(strings.TrimSpace(line))
 
+	// Normalize full-word answers to single-letter commands
 	switch choice {
 	case "e", "execute":
 		return s.executeCommand(suggestion.Command)
-	case "m", "edit":
+	case "m", "edit", "manually", "manually edit":
 		return s.editAndExecute(suggestion.Command)
 	case "r", "refine":
 		return s.refineCommand(suggestion)
@@ -232,61 +249,54 @@ func (s *ShellMode) promptUserAction(suggestion *ShellSuggestion) error {
 // executeCommand executes the command directly
 func (s *ShellMode) executeCommand(command string) error {
 	fmt.Printf("\n%s %s\n", s.ui.LoadingStyle.Render("🚀 Executing:"), command)
-
+	
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
-
+	
 	return cmd.Run()
 }
 
 // editAndExecute allows the user to edit the command before execution
 func (s *ShellMode) editAndExecute(command string) error {
-    fmt.Printf("\n%s\n", s.ui.PromptStyle.Render("Edit the command (press Enter to accept):"))
-    fmt.Printf("Current: %s\n", command)
-    fmt.Print("Edited:  ")
-
-    reader := bufio.NewReader(os.Stdin)
-    line, _ := reader.ReadString('\n')
-    editedCommand := strings.TrimSpace(line)
-    if editedCommand == "" {
-        editedCommand = command
-    }
-
+	fmt.Printf("\n%s\n", s.ui.PromptStyle.Render("Edit the command (or press Enter to use as-is):"))
+	fmt.Printf("Current: %s\n", command)
+	fmt.Print("Edited:  ")
+	
+	var editedCommand string
+	fmt.Scanln(&editedCommand)
+	
+	if strings.TrimSpace(editedCommand) == "" {
+		editedCommand = command
+	}
+	
 	return s.executeCommand(editedCommand)
 }
 
 // refineCommand allows the user to provide additional context to refine the suggestion
 func (s *ShellMode) refineCommand(suggestion *ShellSuggestion) error {
-    fmt.Printf("\n%s\n", s.ui.PromptStyle.Render("Please provide additional context or corrections:"))
-    fmt.Print("Refinement: ")
-
-    reader := bufio.NewReader(os.Stdin)
-    line, _ := reader.ReadString('\n')
-    refinement := strings.TrimSpace(line)
-
-    if refinement == "" {
-        fmt.Println("No refinement provided. Returning to original suggestion.")
-        return s.promptUserAction(suggestion)
-    }
-
-    // Create a new prompt with the refinement
-    // Keep prior context: original user prompt and previous suggestion.
-    base := s.lastPrompt
-    if base == "" { base = "(no original prompt)" }
-    newPrompt := fmt.Sprintf(
-        "Original user request: %s\nPrevious suggestion: %s\nUser feedback/refinement: %s\nPlease provide an improved command suggestion.",
-        base, suggestion.Command, refinement,
-    )
-
+	fmt.Printf("\n%s\n", s.ui.PromptStyle.Render("Please provide additional context or corrections:"))
+	fmt.Print("Refinement: ")
+	
+	var refinement string
+	fmt.Scanln(&refinement)
+	
+	if strings.TrimSpace(refinement) == "" {
+		fmt.Println("No refinement provided. Returning to original suggestion.")
+		return s.promptUserAction(suggestion)
+	}
+	
+	// Create a new prompt with the refinement
+	newPrompt := fmt.Sprintf("Original command suggestion: %s\nUser feedback: %s\nPlease provide an improved command suggestion.", suggestion.Command, refinement)
+	
 	fmt.Println("\n🤖 Generating refined suggestion...")
 	newSuggestion, err := s.SuggestCommand(newPrompt)
 	if err != nil {
 		fmt.Printf("Error refining command: %v\n", err)
 		return s.promptUserAction(suggestion) // Fallback to original
 	}
-
-    s.displaySuggestion(newSuggestion)
-    return s.promptUserAction(newSuggestion)
+	
+	s.displaySuggestion(newSuggestion)
+	return s.promptUserAction(newSuggestion)
 }
