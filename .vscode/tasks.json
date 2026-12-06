@@ -1,0 +1,46 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Go: Build",
+      "type": "shell",
+      "command": "make build",
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Go: Test",
+      "type": "shell",
+      "command": "make test",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Go: Test (integration)",
+      "type": "shell",
+      "command": "make test-integration",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Go: Coverage (HTML)",
+      "type": "shell",
+      "command": "make coverage",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Mock Server",
+      "type": "shell",
+      "command": "make mock-server",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Run CLI",
+      "type": "shell",
+      "command": "go run . --help",
+      "problemMatcher": []
+    }
+  ]
+}
